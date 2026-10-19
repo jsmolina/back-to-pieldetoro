@@ -114,7 +114,7 @@ void lang_select(int lang) {
         menu_lang_print(selected, KEY_3, 82, "3-Catala", fnt);
         menu_lang_print(selected, KEY_4, 94, "4-Galego", fnt);
         menu_lang_print(selected, KEY_0, 112, "0-EXIT", fnt);
-        textprintf_ex(current_screen, fnt, 130, 122, 2, -1, "v0.6");
+        textprintf_ex(current_screen, fnt, 130, 122, 2, -1, "v0.8");
         #ifndef __DJGPP__
             present_screen(current_screen, 0, 0, 320, 200);
         #else
