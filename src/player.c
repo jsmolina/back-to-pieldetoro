@@ -44,7 +44,11 @@
 #define PLAYER_ACCEL 1
 #define CLIMBING_SPEED 1
 #define PLATFORM_SUPPORT_SNAP_PIXELS 2
-#define JUMP_CUT_VY (-2)
+#define PLAYER_GRAVITY (itofix(1) / 4)
+#define CAR_GRAVITY (itofix(1) / 8)
+#define PLAYER_MAX_FALL_VY (itofix(10))
+#define JUMP_CUT_VY (-itofix(1))
+#define PLAYER_JUMP_X_SCALE (itofix(7) / 8) // 12.5% less horizontal travel in jumps
 
 struct playerType player;
 
@@ -162,11 +166,14 @@ void player_new_game() {
     pending_flow_event = (FlowEventType){ PLAYER_FLOW_NONE, 0 };
 }
 
-void player_init(int x, int y, int current_level, int max_vx, int jump_vy) {
+void player_init(int x, int y, int current_level, int max_vx, fixed jump_vy) {
     player.pos.x = x;
     player.pos.y = y;
     player.vx = 0;
     player.vy = 0;
+    player.y_fraction = 0;
+    player.jump_x_fraction = 0;
+    player.grounded = FALSE;
     player.jump_vy = jump_vy;
     player.prev_state = 0;
     player.anime_count = 0;
@@ -328,18 +335,6 @@ void player_on_hit() {
     } else {
         player.hurt_cooldown = PLAYER_HURT_COOLDOWN_FRAMES;
     }
-}
-
-/**
- * @brief Applies a force (vy or vx) over player
- *
- * @param vx horz velocity
- * @param vy vert velocity
- *
- */
-static void player_affect_force(int vx, int vy) {
-    player.vy += vy;
-    player.vx += vx;
 }
 
 /**
@@ -581,25 +576,6 @@ static void player_clear_platform_support() {
     player.riding_platform_idx = -1;
 }
 
-static int player_update_platform_support() {
-    int platform_index = -1;
-    int platform_top = 0;
-
-    if (player.type != MARTIN_TYPE || player.data == NULL) {
-        player_clear_platform_support();
-        return FALSE;
-    }
-
-    collisionType foot = player_foot_area();
-    if (platform_find_support(foot, PLATFORM_SUPPORT_SNAP_PIXELS, &platform_index, &platform_top)) {
-        player.riding_platform_idx = platform_index;
-        return TRUE;
-    }
-
-    player_clear_platform_support();
-    return FALSE;
-}
-
 static void player_apply_platform_carry(int current_level) {
     int dx = 0;
     int dy = 0;
@@ -619,28 +595,12 @@ static void player_apply_platform_carry(int current_level) {
 }
 
 /**
- * @brief Checks player speed
+ * @brief Clears velocity and unconsumed fractional movement on contact or reset.
  *
  */
-static void player_check_vy() {
-    /*if (player.state == DEAD) {
-        return;
-    }*/
-
-    if (player.state == JUMP_HIT || player.state == DEAD || player.state == FALL_END) {
-        player.vy = 0;
-        return;
-    }
-
-    if (player.vy > 0) {
-        if (player.type == MARTIN_TYPE && martin_is_on_obj()) {
-            player_clear_platform_support();
-            player.vy = 0;
-        }
-        if (player.type == CAR_TYPE && car_is_on_obj()) {
-            player.vy = 0;
-        }
-    }
+static void player_stop_vertical() {
+    player.vy = 0;
+    player.y_fraction = 0;
 }
 
 /**
@@ -657,80 +617,105 @@ static void player_check_vx(int current_level) {
 }
 
 /**
- * @brief Updates player position based on velocities
+ * @brief Snaps to a supporting surface and records actual ground contact.
  */
+static int player_land_on_support() {
+    if (player.type == MARTIN_TYPE && martin_is_on_obj()) {
+        collisionType foot = player_foot_area();
+        if (player.data != NULL && foot.h > 0) {
+            int tile_top = ((foot.y + foot.h - 1) >> 3) << 3;
+            player.pos.y = tile_top - player.data->height;
+        }
+    } else if (player.type == MARTIN_TYPE) {
+        int platform_index = -1;
+        int platform_top = 0;
+        collisionType foot = player_foot_area();
+        if (platform_find_support(foot, PLATFORM_SUPPORT_SNAP_PIXELS, &platform_index, &platform_top)) {
+            player.pos.y = platform_top - player.data->height;
+            player.riding_platform_idx = platform_index;
+        } else if (sinking_find_support(foot, PLATFORM_SUPPORT_SNAP_PIXELS, &platform_index, &platform_top)) {
+            // Only solid sinking platforms give footing; they do not carry the player.
+            player.pos.y = platform_top - player.data->height;
+        } else {
+            return FALSE;
+        }
+    } else if (player.type == CAR_TYPE && car_is_on_obj()) {
+        collisionType rear = rear_wheels_area();
+        if (player.data != NULL && rear.h > 0) {
+            int tile_top = ((rear.y + rear.h) >> 3) << 3;
+            int support_offset_y = rear.y - player.pos.y;
+            // car_is_on_obj probes one pixel below the wheel area; the wheels
+            // stay above the solid tile so surface triggers remain visible.
+            player.pos.y = tile_top - support_offset_y - rear.h;
+        }
+    } else {
+        return FALSE;
+    }
+
+    player_stop_vertical();
+    player.jump_x_fraction = 0;
+    player.grounded = TRUE;
+    return TRUE;
+}
+
 static void player_move_y_substeps() {
-    if (player.vy == 0) {
-        player_update_platform_support();
+    player.grounded = FALSE;
+    player_clear_platform_support();
+
+    if (player.state == CLIMBING || player.state == JUMP_HIT || player.state == DEAD || player.state == FALL_END) {
+        player_stop_vertical();
         return;
     }
 
-    int step_dir = (player.vy > 0) ? 1 : -1;
-    int steps = (player.vy > 0) ? player.vy : -player.vy;
-    if (steps > 10)
-        steps = 10;
+    int dropping = player.state == FALL_TO_FLOOR;
+    // Check support even on ticks whose fractional movement is less than a pixel.
+    if (!dropping && player.vy >= 0 && player_land_on_support()) {
+        return;
+    }
+
+    fixed movement = player.y_fraction + player.vy;
+    // Signed division truncates toward zero: keep the unconsumed signed fraction.
+    int dy = movement / itofix(1);
+    player.y_fraction = movement - dy * itofix(1);
+    int step_dir = dy > 0 ? 1 : -1;
+    int steps = dy > 0 ? dy : -dy;
 
     for (int i = 0; i < steps; i++) {
         player.pos.y += step_dir;
-
-        if (step_dir > 0) {
-            if (player.type == MARTIN_TYPE && martin_is_on_obj()) {
-                collisionType foot = player_foot_area();
-                if (player.data != NULL && foot.h > 0) {
-                    int foot_bottom = foot.y + foot.h - 1;
-                    // optimized as tiles are 8x8
-                    int tile_row = foot_bottom >> 3;
-                    int tile_top = tile_row << 3;
-                    player.pos.y = tile_top - player.data->height;
-                }
-                player_clear_platform_support();
-                player.vy = 0;
-                break;
-            } else if (player.type == MARTIN_TYPE) {
-                int platform_index = -1;
-                int platform_top = 0;
-                collisionType foot = player_foot_area();
-                if (platform_find_support(foot, PLATFORM_SUPPORT_SNAP_PIXELS, &platform_index, &platform_top)) {
-                    if (player.data != NULL) {
-                        player.pos.y = platform_top - player.data->height;
-                    }
-                    player.riding_platform_idx = platform_index;
-                    player.vy = 0;
-                    break;
-                }
-                // sinking platforms give footing only while solid; no carry (they don't move).
-                // pool is empty outside LEVEL_CITY (reset_sinking), so this is a no-op there.
-                if (sinking_find_support(foot, PLATFORM_SUPPORT_SNAP_PIXELS, &platform_index, &platform_top)) {
-                    if (player.data != NULL) {
-                        player.pos.y = platform_top - player.data->height;
-                    }
-                    player.vy = 0;
-                    break;
-                }
-            } else if (player.type == CAR_TYPE && car_is_on_obj()) {
-                collisionType rear = rear_wheels_area();
-                if (player.data != NULL && rear.h > 0) {
-                    int support_bottom = rear.y + rear.h - 1;
-                    // optimized as tiles are 8x8
-                    int tile_row = support_bottom >> 3;
-                    int tile_top = tile_row << 3;
-                    int support_offset_y = rear.y - player.pos.y;
-                    player.pos.y = tile_top - support_offset_y - rear.h;
-                }
-
-                player.vy = 0;
-                break;
-            }
+        // Drop-through uses the same motion as a jump descent, ignoring raised
+        // supports until the floor. Clamp here before the out-of-bounds check.
+        if (dropping && player.pos.y >= GROUND_Y) {
+            player.pos.y = GROUND_Y;
+            player_stop_vertical();
+            return;
+        }
+        if (!dropping && step_dir > 0 && player_land_on_support()) {
+            return;
         }
     }
+}
+
+static void player_move_x() {
+    int jumping = player.state == JUMP_UP || player.state == JUMP_DOWN || player.state == JUMP_HIT
+        || player.state == RUNNING_JUMP || player.state == RUNNING_JUMP_DOWN;
+    if (!jumping || player.vx == 0) {
+        player.jump_x_fraction = 0;
+        player.pos.x += player.vx;
+        return;
+    }
+
+    // Retain fractional pixels so even the runner's 1px/tick speed can be tuned.
+    fixed movement = player.jump_x_fraction + player.vx * PLAYER_JUMP_X_SCALE;
+    int dx = movement / itofix(1);
+    player.jump_x_fraction = movement - dx * itofix(1);
+    player.pos.x += dx;
 }
 
 static void player_update_position(int current_level) {
     player_apply_platform_carry(current_level);
 
     player_check_vx(current_level);
-    player_check_vy();
-    player.pos.x += player.vx;
+    player_move_x();
 
     player_clamp_to_map_bounds(current_level);
 
@@ -740,7 +725,8 @@ static void player_update_position(int current_level) {
         player_change_state(FALL_END);
         play_sample(dat_file[DIE_WAV].dat, 255, 127, 1000, 0);
         player.vx = 0;
-        player.vy = 0;
+        player_stop_vertical();
+        player.grounded = FALSE;
     }
 }
 
@@ -778,7 +764,7 @@ static void player_do_move_right() {
 
 static inline void player_do_stop() {
     player.vx = 0;
-    player.vy = 0;
+    player_stop_vertical();
     player_change_state(STOP);
 }
 
@@ -816,6 +802,8 @@ static inline void player_do_open() {
  */
 static inline void player_do_jump() {
     player_clear_platform_support();
+    player.grounded = FALSE;
+    player.y_fraction = 0;
 
     if (key[KEY_LEFT]) {
         player.flip = TRUE;
@@ -843,7 +831,7 @@ static inline void player_do_jump() {
 
 // ACTIONS
 static void player_action_fall() {
-    if (player.vy == 0) {
+    if (player.grounded) {
         if (player.vx == 0) {
             player_change_state(STOP);
         } else if (player.vx > 0 && key[KEY_RIGHT]) {
@@ -901,7 +889,8 @@ static int player_try_enter_ladder() {
     int col = (player.pos.x + (player.data->width >> 1)) >> 3;
     player.pos.x = (col << 3) + 4 - (player.data->width >> 1);
     player.vx = 0;
-    player.vy = 0;
+    player_stop_vertical();
+    player.grounded = FALSE;
     // entering from the top: nudge down into the shaft so the center probe
     // catches the ladder and we clear the solid top tile
     if (grab_down && !player_is_over_ladder()) {
@@ -1081,7 +1070,9 @@ static void player_action_running() {
     player.vx = 1;
     if (jump_key_freed()) {
         player_clear_platform_support();
-        player.vy = player.jump_vy; // extra boost for running jumps
+        player.grounded = FALSE;
+        player.y_fraction = 0;
+        player.vy = player.jump_vy;
         player_change_state(RUNNING_JUMP);
     } else if (key[KEY_DOWN]) {
         player_change_state(RUNNING_CROUCH);
@@ -1092,15 +1083,7 @@ static void player_action_running_jump() {
     player.vx = 1;
     player.flip = FALSE;
 
-    if (player.vy > 0) {
-        player_change_state(RUNNING_JUMP_DOWN);
-        return;
-    }
-    if (player.vy == 0) {
-        player_change_state(RUNNING_JUMP_DOWN);
-    }
-
-    if (player_count_move(player.vx, 0) == FINISHED) {
+    if (player.vy >= 0) {
         player_change_state(RUNNING_JUMP_DOWN);
     }
 }
@@ -1111,6 +1094,8 @@ static void player_action_running_crouch() {
 
     if (jump_key_freed()) {
         player_clear_platform_support();
+        player.grounded = FALSE;
+        player.y_fraction = 0;
         player.vy = player.jump_vy;
         player_change_state(RUNNING_JUMP);
         return;
@@ -1125,7 +1110,7 @@ static void player_action_running_crouch() {
 }
 
 static void player_action_running_jump_down() {
-    if (player.vy != 0) {
+    if (!player.grounded) {
         player_count_move(player.vx, 0);
         return;
     }
@@ -1133,11 +1118,12 @@ static void player_action_running_jump_down() {
 }
 
 static void player_action_crouch() {
-    if ((key[KEY_RCONTROL] || key[KEY_LCONTROL])) {
-        if (player.pos.y < GROUND_Y) {
-            player_change_state(FALL_TO_FLOOR);
-            player.vy = 1;
-        }
+    if (key[KEY_DOWN] && (key[KEY_RCONTROL] || key[KEY_LCONTROL]) && player.pos.y < GROUND_Y) {
+        player_clear_platform_support();
+        player_stop_vertical();
+        player.grounded = FALSE;
+        player_change_state(FALL_TO_FLOOR);
+        return;
     }
 
     if (!key[KEY_DOWN]) {
@@ -1190,9 +1176,6 @@ static void player_action_jump_up() {
     }
     // arc driven by gravity: transition when vy reaches 0 or positive
     if (player.vy >= 0) {
-        // start the fall with vy > 0: the car only gets gravity every other frame,
-        // so vy == 0 here would read as "landed" in jump_down and allow a mid-air jump
-        player.vy = 1;
         player_change_state(JUMP_DOWN);
         return;
     }
@@ -1205,7 +1188,7 @@ static void player_action_jump_up() {
 }
 
 static void player_action_jump_down() {
-    if (player.vy != 0) {
+    if (!player.grounded) {
         if (player_count_move(player.vx, 0) == FINISHED) {
             player.vx = 0;
         }
@@ -1222,7 +1205,7 @@ static void player_action_jump_down() {
 }
 
 static void action_jump_hit() {
-    if (player_count_move(player.vx, -player.vy) == FINISHED) {
+    if (player_count_move(player.vx, -fixtoi(player.vy)) == FINISHED) {
         player_change_state(JUMP_DOWN);
     }
 }
@@ -1255,7 +1238,8 @@ static void player_action_dead() {
         // TODO restart level
         player.pos.y = GROUND_Y;
         player.vx = 0;
-        player.vy = 0;
+        player_stop_vertical();
+        player.grounded = FALSE;
 
         return;
     }
@@ -1359,13 +1343,13 @@ void player_update(int current_level) {
 
     player_try_enter_ladder();
 
-    // gravity always applied for smooth arc (except while climbing a ladder)
+    // Physics is independent of sprite animation. One-quarter gravity with
+    // roughly half-speed takeoff keeps the height and stretches the jump arc.
     if (player.state != CLIMBING) {
-        player_affect_force(0, (player.anime_index & 1) == 0);
-    }
-    // extra gravity on descent for snappier fall (Mario-style)
-    if ((current_level != 3) && (player.vy > 0 && (player.state == JUMP_UP || player.state == JUMP_DOWN || player.state == RUNNING_JUMP || player.state == RUNNING_JUMP_DOWN))) {
-        player_affect_force(0, 1);
+        player.vy += player.type == CAR_TYPE ? CAR_GRAVITY : PLAYER_GRAVITY;
+        if (player.vy > PLAYER_MAX_FALL_VY) {
+            player.vy = PLAYER_MAX_FALL_VY;
+        }
     }
     player_update_position(current_level);
 
@@ -1442,7 +1426,6 @@ void player_update(int current_level) {
         player_action_climbing();
         break;
     case FALL_TO_FLOOR:
-        player.pos.y += 1;
         if (player.pos.y >= GROUND_Y) {
             player.pos.y = GROUND_Y;
             player_do_stop();

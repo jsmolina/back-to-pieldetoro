@@ -38,6 +38,10 @@
 #define MAX_MARTIN_VX 2
 #define MAX_CAR_VX 5
 #define HUD_MAX_ENERGY 6
+// Lower takeoff speeds pair with fixed-point gravity to retain the old heights.
+#define MARTIN_JUMP_VY (-itofix(31) / 8)   // 3.875 px/tick: about 28 px high
+#define CAR_JUMP_VY (-itofix(65) / 16)     // 4.0625 px/tick: about 64 px high
+#define RUNNING_JUMP_VY (-itofix(53) / 8)  // 6.625 px/tick: about 85 px high
 
 // gravedad
 float GRAVITY = 0.8;
@@ -464,11 +468,11 @@ void repaint_dirty_tiles() {
 }*/
 void init_per_stages() {
     if (current_level == 1) {
-        player_init(10, GROUND_Y, current_level, MAX_CAR_VX, -8);
+        player_init(10, GROUND_Y, current_level, MAX_CAR_VX, CAR_JUMP_VY);
     } else if (current_level == 3) {
-        player_init(20, GROUND_Y, current_level, MAX_MARTIN_VX, -14);
+        player_init(20, GROUND_Y, current_level, MAX_MARTIN_VX, RUNNING_JUMP_VY);
     } else {
-        player_init(20, GROUND_Y, current_level, MAX_MARTIN_VX, -8);
+        player_init(20, GROUND_Y, current_level, MAX_MARTIN_VX, MARTIN_JUMP_VY);
     }
 }
 
@@ -726,6 +730,7 @@ inline int update_game() {
         }
         if (key[KEY_Y]) {
             player_new_game();
+            start_music();
             world_state = RESTART_STAGE;
             // a continue makes loose score
             score = 0;

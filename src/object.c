@@ -290,6 +290,10 @@ int martin_is_on_obj() {
 int car_is_on_obj() {
     collisionType rear = rear_wheels_area();
     collisionType front = front_wheels_area();
+    // Support is immediately below the wheels. Keep the wheel areas themselves
+    // on the road surface, where hazards and the time-travel strip are painted.
+    rear.y++;
+    front.y++;
     // the car tips over an edge only when its middle is past it: one wheel in the air is fine
     // while the center is still over ground (easier landings), but it still falls into the 80px bridge holes
     collisionType center = rear;
