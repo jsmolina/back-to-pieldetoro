@@ -61,7 +61,10 @@ typedef struct {
 struct playerType {
     coordsType pos;
     int vx;
-    int vy;
+    fixed vy;             // 16.16 pixels per logic tick
+    fixed y_fraction;     // subpixel movement retained between ticks
+    fixed jump_x_fraction; // subpixel horizontal movement during jumps
+    int grounded;         // contact with a surface, not zero velocity at the apex
     int max_vx;
     int flip;
     int lives;
@@ -78,16 +81,16 @@ struct playerType {
     int boss_mode; // TRUE if player is in boss mode, FALSE otherwise
     unsigned int state;
     unsigned int prev_state;
-    int jump_vy;
+    fixed jump_vy;
     int riding_platform_idx;
     PlayerData* data;      // pointer to static data for current player type (car or martin)
     animeItem* animations; // pointer to current level animations, should be injected during player initialization
 };
 
 /**
- * @brief __init__ :)
+ * @brief Initializes player state; jump_vy is in 16.16 pixels per logic tick.
  */
-void player_init(int x, int y, int current_level, int max_vx, int jump_vy);
+void player_init(int x, int y, int current_level, int max_vx, fixed jump_vy);
 
 /**
  * @brief called only on first level, starting new game, by resetting player lives and energy to default values.

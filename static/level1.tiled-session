@@ -3,7 +3,7 @@
         "height": 4300,
         "width": 2
     },
-    "activeFile": "bg4.tmx",
+    "activeFile": "bg0.tmx",
     "expandedProjectPaths": [
         "."
     ],
@@ -19,11 +19,11 @@
             }
         },
         "bg0.tmx": {
-            "scale": 4,
+            "scale": 2,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 1376.125,
-                "y": 119.75
+                "x": 209.75,
+                "y": 113
             }
         },
         "bg1.tmx": {
@@ -33,16 +33,16 @@
             "scale": 2.4829,
             "selectedLayer": 1,
             "viewCenter": {
-                "x": 357.6463006967659,
-                "y": 99.8832010954932
+                "x": 147.60965000604133,
+                "y": 97.06391719360428
             }
         },
         "bg1_shop.tmx": {
             "scale": 2.4943,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 160.16517660265407,
-                "y": 99.82760694383195
+                "x": 159.7642625185423,
+                "y": 99.82760694383192
             }
         },
         "bg2.tmx": {
@@ -52,7 +52,7 @@
             "scale": 3.195,
             "selectedLayer": 1,
             "viewCenter": {
-                "x": 1360.2503912363068,
+                "x": 1313.7715179968702,
                 "y": 100.1564945226917
             }
         },
@@ -71,8 +71,8 @@
             "scale": 2.0687,
             "selectedLayer": 1,
             "viewCenter": {
-                "x": 615.845700198192,
-                "y": 99.57944602890703
+                "x": 1948.8084304152364,
+                "y": 95.71228307632812
             }
         },
         "bg4.tmx": {
@@ -82,8 +82,8 @@
             "scale": 2.645,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 280.5293005671077,
-                "y": 91.87145557655955
+                "x": 1119.8487712665406,
+                "y": 99.99999999999999
             }
         },
         "bg5.tmx": {
@@ -93,7 +93,7 @@
             "scale": 2.5526,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 960.1974457415968,
+                "x": 960.3933244534985,
                 "y": 99.89814306981118
             }
         },
@@ -101,16 +101,16 @@
             "scale": 1.9388,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 421.910460078399,
-                "y": 139.77718176191456
+                "x": 241.644316071797,
+                "y": 135.6509180936662
             }
         },
         "continue.tmx": {
             "scale": 1.8855,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 159.90453460620523,
-                "y": 100.23866348448688
+                "x": 160.1697162556351,
+                "y": 99.97348183505702
             }
         },
         "level1.tmx": {
@@ -125,8 +125,8 @@
             "scale": 2,
             "selectedLayer": 0,
             "viewCenter": {
-                "x": 320.25,
-                "y": 100
+                "x": 320,
+                "y": 99.75
             }
         },
         "tiles.tsx": {
@@ -156,9 +156,6 @@
     "project": "level1.tiled-project",
     "property.type": "int",
     "recentFiles": [
-        "bg0.tmx",
-        "bg1.tmx",
-        "tiles.tsx",
         "bg5.tmx",
         "bg1_shop.tmx",
         "bg6.tmx",
@@ -167,6 +164,9 @@
         "test.tmx",
         "continue.tmx",
         "bg4.tmx",
+        "tiles.tsx",
+        "bg1.tmx",
+        "bg0.tmx",
         "bg2_shop.tmx"
     ],
     "tileset.lastUsedFormat": "tsx",
